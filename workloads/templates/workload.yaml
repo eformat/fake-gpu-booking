@@ -34,3 +34,33 @@ spec:
     spec:
       {{- include "gpu-test-workloads.podSpec" . | nindent 6 }}
 {{- end }}
+{{- if .Values.dra.enabled }}
+---
+# The ResourceClaimTemplate the workload's pods reference. Claims allocate
+# from the DeviceClass at scheduling time; under Dynamic MIG the driver
+# carves the partition on demand.
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: {{ include "gpu-test-workloads.rctName" . }}
+  labels:
+    {{- include "gpu-test-workloads.labels" . | nindent 4 }}
+spec:
+  spec:
+    devices:
+      requests:
+        - name: gpu
+          exactly:
+            deviceClassName: {{ .Values.dra.deviceClassName }}
+            allocationMode: ExactCount
+            count: {{ .Values.dra.count }}
+            {{- if .Values.dra.profileName }}
+            selectors:
+              - cel:
+                  expression: {{ printf "device.attributes['gpu.nvidia.com'].profile == '%s'" .Values.dra.profileName | quote }}
+            {{- else if .Values.dra.selector }}
+            selectors:
+              - cel:
+                  expression: {{ .Values.dra.selector | quote }}
+            {{- end }}
+{{- end }}

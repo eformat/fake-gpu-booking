@@ -18,3 +18,5 @@ rhoai-chart/charts/
 WORKSHOP_OUTLINE.md
 .vscode/
 dist/
+
+*.tgz

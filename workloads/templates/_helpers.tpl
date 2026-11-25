@@ -15,6 +15,10 @@ openshift.io/required-scc: {{ .Values.requiredSCC }}
 {{- end }}
 {{- end }}
 
+{{- define "gpu-test-workloads.rctName" -}}
+{{ default (printf "%s-rct" .Values.name) .Values.dra.claimTemplateName }}
+{{- end }}
+
 {{- define "gpu-test-workloads.podSpec" -}}
 containers:
   - name: gpu-container
@@ -31,11 +35,25 @@ containers:
     {{- with .Values.extraEnv }}
       {{- toYaml . | nindent 6 }}
     {{- end }}
+    {{- if .Values.dra.enabled }}
+    # DRA mode: the container references the pod-level ResourceClaim; the
+    # driver publishes CDI devices at allocation (and carves MIG partitions
+    # on demand under Dynamic MIG).
+    resources:
+      claims:
+        - name: gpu
+    {{- else }}
     resources:
       limits:
         {{ .Values.gpuResourceType }}: "{{ .Values.gpuCount }}"
       requests:
         {{ .Values.gpuResourceType }}: "{{ .Values.gpuCount }}"
+    {{- end }}
+{{- if .Values.dra.enabled }}
+resourceClaims:
+  - name: gpu
+    resourceClaimTemplateName: {{ include "gpu-test-workloads.rctName" . }}
+{{- end }}
 {{- with .Values.nodeSelector }}
 nodeSelector:
   {{- toYaml . | nindent 2 }}

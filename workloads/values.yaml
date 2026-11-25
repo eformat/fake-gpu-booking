@@ -13,9 +13,38 @@ command:
   - -c
   - "sleep inf"
 
+# -- Legacy device-plugin path: extended-resource requests. Ignored when
+# dra.enabled=true (DRA claims replace extended resources).
 gpuResourceType: nvidia.com/gpu
 
 gpuCount: 8
+
+# -- Dynamic Resource Allocation (Dynamic MIG Booking): claim devices through
+# a ResourceClaimTemplate instead of extended resources. This is the path
+# backed by bookings — a workload under the `reserved` LocalQueue admits
+# against the reservation ClusterQueue the booking flow created, then DRA
+# allocates (and carves, for MIG profiles) at scheduling time.
+dra:
+  enabled: false
+  # DeviceClass to claim from:
+  #   gpu.nvidia.com         — whole boards (the h200-gpu lane, 16 flex)
+  #   mig.nvidia.com         — any MIG partition (folded to the whole lane)
+  #   mig.nvidia.com-2g-35gb — per-profile lane (charges h200-mig-2g-35gb;
+  #                            the class is created by the booking flow's
+  #                            reservation sync)
+  deviceClassName: gpu.nvidia.com
+  # Optional CEL selector over device attributes, appended to the claim
+  # request. Must evaluate to a boolean — e.g.
+  #   "device.attributes['gpu.nvidia.com'].profile == '2g.35gb'"
+  # For the common case use dra.profileName instead (it builds the CEL).
+  selector: ""
+  # MIG profile name — generates the profile-matching CEL selector for you
+  # (e.g. "2g.35gb" → profile == '2g.35gb'). Takes precedence over selector.
+  profileName: ""
+  # Number of devices the workload claims.
+  count: 1
+  # ResourceClaimTemplate name; defaults to "<name>-rct".
+  claimTemplateName: ""
 
 # -- Set to true for reserved queue/hardware profile, false for unreserved
 reserved: false

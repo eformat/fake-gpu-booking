@@ -1,5 +1,5 @@
 apiVersion: v2
 name: gpu-test-workloads
-description: GPU testing workloads for OpenShift with Kueue integration
-version: 0.1.0
+description: GPU testing workloads for OpenShift with Kueue integration — extended-resource (device-plugin) or DRA (Dynamic MIG Booking) device claims
+version: 0.2.1
 type: application
