@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/tls"
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,6 +33,13 @@ func main() {
 	client, err := kube.NewClient(gpuNS, bookingNS)
 	if err != nil {
 		slog.Warn("k8s client not available", "error", err)
+	} else {
+		// Re-merge plugin-managed pools into the topology CM every pass —
+		// explicit ArgoCD syncs flatten the CM (one data key = whole doc),
+		// and the plugin owns its pools' runtime state.
+		selfHealCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		client.StartTopologySelfHeal(selfHealCtx)
 	}
 	api.KubeClient = client
 
