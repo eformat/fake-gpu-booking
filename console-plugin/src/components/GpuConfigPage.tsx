@@ -131,6 +131,12 @@ const GpuConfigPage: React.FC = () => {
     return req;
   };
 
+  // Nodes checked into the draft that currently serve another pool — the
+  // deploy moves them (surfaced as a warning in the confirm modal).
+  const movedNodes = (status?.nodes || [])
+    .filter((n) => selectedNodes.includes(n.name) && n.gpuPool && n.gpuPool !== poolName)
+    .map((n) => ({ node: n.name, from: n.gpuPool!, to: poolName }));
+
   const handleDeploy = () => {
     if (activeTab === 'builtin' && selectedProfile) {
       setDeployRequest(buildV2Request());
@@ -343,6 +349,7 @@ const GpuConfigPage: React.FC = () => {
       <DeployModal
         isOpen={modalOpen}
         request={deployRequest}
+        movedNodes={activeTab === 'builtin' ? movedNodes : []}
         onClose={() => {
           setModalOpen(false);
           setRemovePool(null);

@@ -17,9 +17,10 @@ interface Props {
 
 /**
  * Node assignment for the pool being deployed (Phase C): checked nodes
- * join the pool; unchecked nodes are dropped from it. Nodes serving a
- * DIFFERENT pool are disabled — manage that pool instead (one pool per
- * node, and a deploy never touches other pools' nodes).
+ * join the pool — including nodes currently serving another pool, which
+ * MOVE to it (explicit, labeled, one deploy). Unchecking a node of THIS
+ * pool drops it; unchecking a node of another pool leaves that pool
+ * untouched (edit that pool to change its membership).
  */
 const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange }) => {
   const toggle = (name: string) => {
@@ -36,12 +37,13 @@ const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange 
       <CardBody>
         <p style={{ marginBottom: '0.5rem' }}>
           Checked nodes join pool <strong>{poolName}</strong>; unchecked nodes are dropped from it.
-          Nodes serving other pools are managed by those pools&apos; deploys.
+          A node checked into this pool moves here even if it currently serves another pool.
         </p>
         <DataList aria-label="Pool node assignment" isCompact>
           {nodes.map((node) => {
-            const inOtherPool = Boolean(node.gpuPool) && node.gpuPool !== poolName;
             const inThisPool = node.gpuPool === poolName;
+            const inOtherPool = Boolean(node.gpuPool) && !inThisPool;
+            const willMove = inOtherPool && selectedNodes.includes(node.name);
             return (
               <DataListItem key={node.name} id={`node-${node.name}`}>
                 <DataListItemRow>
@@ -49,7 +51,6 @@ const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange 
                     id={`node-check-${node.name}`}
                     aria-labelledby={`node-label-${node.name}`}
                     isChecked={selectedNodes.includes(node.name) || (inThisPool && !selectedNodes.includes(node.name))}
-                    isDisabled={inOtherPool}
                     onChange={(_event, _checked) => toggle(node.name)}
                   />
                   <DataListItemCells
@@ -65,10 +66,12 @@ const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange 
                         )}
                       </DataListCell>,
                       <DataListCell key="gpu" width={5}>
-                        {node.gpuPool ? (
-                          <Label color="blue" isCompact>
-                            {inOtherPool ? `serves ${node.gpuPool} (other pool)` : `serves ${node.gpuPool}`}
-                          </Label>
+                        {willMove ? (
+                          <Label color="orange" isCompact>moves from {node.gpuPool}</Label>
+                        ) : inThisPool ? (
+                          <Label color="blue" isCompact>serves {node.gpuPool}</Label>
+                        ) : node.gpuPool ? (
+                          <Label color="grey" isCompact>serves {node.gpuPool} (untouched)</Label>
                         ) : (
                           <Label color="grey" isCompact>no pool</Label>
                         )}

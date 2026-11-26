@@ -12,11 +12,13 @@ import { deployProfile } from '../utils/api';
 interface Props {
   isOpen: boolean;
   request: DeployRequest | null;
+  /** nodes checked into a pool that currently serve another pool (explicit moves) */
+  movedNodes?: { node: string; from: string; to: string }[];
   onClose: () => void;
   onComplete: () => void;
 }
 
-const DeployModal: React.FC<Props> = ({ isOpen, request, onClose, onComplete }) => {
+const DeployModal: React.FC<Props> = ({ isOpen, request, movedNodes, onClose, onComplete }) => {
   const [deploying, setDeploying] = React.useState(false);
   const [result, setResult] = React.useState<DeployResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -98,6 +100,14 @@ const DeployModal: React.FC<Props> = ({ isOpen, request, onClose, onComplete }) 
                 ))}
                 {request.deletePools?.length ? (
                   <Alert variant="warning" isInline title={`Removing pool(s): ${request.deletePools.join(', ')} — their nodes will be unlabeled.`} style={{ marginBottom: '1rem' }} />
+                ) : null}
+                {movedNodes && movedNodes.length > 0 ? (
+                  <Alert
+                    variant="warning"
+                    isInline
+                    title={`Node(s) move between pools: ${movedNodes.map((m) => `${m.node} (${m.from} → ${m.to})`).join(', ')}. Their previous pools keep existing but lose these nodes.`}
+                    style={{ marginBottom: '1rem' }}
+                  />
                 ) : null}
                 <Alert variant="warning" isInline title="This updates the topology ConfigMap (merge — plugin-managed pools only), relabels assigned nodes, and restarts GPU operator workloads." />
               </>

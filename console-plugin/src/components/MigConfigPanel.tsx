@@ -63,7 +63,7 @@ const MigConfigPanel: React.FC<Props> = ({
         {migEnabled && (
           <>
             <Title headingLevel="h4" style={{ marginTop: '1rem' }}>
-              Boards forced MIG-off (mixed-node shape)
+              MIG-capable boards (uncheck to force a board MIG-off)
             </Title>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' }}>
               {Array.from({ length: boardCount }, (_, board) => (
@@ -77,7 +77,10 @@ const MigConfigPanel: React.FC<Props> = ({
               ))}
             </div>
             <HelperText style={{ marginTop: '0.5rem' }}>
-              <HelperTextItem>Unchecked boards keep MIG off and publish whole devices only.</HelperTextItem>
+              <HelperTextItem>
+                Checked boards carve MIG on demand; unchecked boards are forced MIG-off and
+                publish whole devices only (the mixed-node shape).
+              </HelperTextItem>
             </HelperText>
 
             {table.length > 0 && (
