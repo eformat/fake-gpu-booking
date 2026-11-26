@@ -34,7 +34,11 @@ const StatusPanel: React.FC<Props> = ({ status, currentConfig }) => {
             <DescriptionListTerm>Active Profile</DescriptionListTerm>
             <DescriptionListDescription>
               {currentConfig ? (
-                <Label color="blue">{currentConfig.profile} ({currentConfig.gpuProduct})</Label>
+                <Label color="blue">
+                  {currentConfig.version && currentConfig.version >= 2
+                    ? `${currentConfig.pools?.length || 0} pool(s) (v2)`
+                    : `${currentConfig.profile} (${currentConfig.gpuProduct})`}
+                </Label>
               ) : (
                 <Label color="grey">None configured</Label>
               )}
@@ -75,6 +79,44 @@ const StatusPanel: React.FC<Props> = ({ status, currentConfig }) => {
                     {ds.name} ({ds.ready}/{ds.desired})
                   </div>
                 ))}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          )}
+          {status.pools && status.pools.length > 0 && (
+            <DescriptionListGroup>
+              <DescriptionListTerm>Node Pools</DescriptionListTerm>
+              <DescriptionListDescription>
+                {status.pools.map((p) => (
+                  <div key={p.name}>
+                    {p.name} — {p.backend}{p.profile ? ` / ${p.profile}` : ''}
+                    {p.migEnabled ? ' · MIG capable' : ' · MIG off'}
+                    {p.managed ? '' : ' · chart-managed'}
+                  </div>
+                ))}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          )}
+          {status.dra && (
+            <DescriptionListGroup>
+              <DescriptionListTerm>DRA Resources</DescriptionListTerm>
+              <DescriptionListDescription>
+                {status.dra.enabled ? (
+                  <>
+                    {status.dra.slices?.map((s) => (
+                      <div key={`${s.pool}/${s.node}`}>
+                        {s.pool || s.node}: {s.devices} device(s) · {s.driver}
+                      </div>
+                    ))}
+                    <div>
+                      {status.dra.deviceClasses?.length || 0} DeviceClass(es) ·{' '}
+                      {status.dra.claimsAllocated} claim(s) allocated, {status.dra.claimsPending} pending
+                    </div>
+                  </>
+                ) : (
+                  <span style={{ color: 'var(--pf-v6-global--Color--200)' }}>
+                    not served on this cluster{status.dra.error ? ` (${status.dra.error})` : ''}
+                  </span>
+                )}
               </DescriptionListDescription>
             </DescriptionListGroup>
           )}

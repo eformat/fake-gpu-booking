@@ -20,6 +20,11 @@ type GPUProfile struct {
 	MIGSupport   bool       `json:"migSupport"`
 	MIGFamily    string     `json:"migFamily"`
 	MIGSlices    []MIGSlice `json:"migSlices"`
+	// MIGCapable is the cluster truth: a MIG partition table
+	// (mig-profiles-<id> ConfigMap) exists for this profile. Static
+	// MIGSupport is the product's theoretical capability; this is what a
+	// mock pool on THIS cluster can actually declare.
+	MIGCapable bool `json:"migCapable"`
 }
 
 type MIGFamily struct {
@@ -170,8 +175,48 @@ var BuiltinProfiles = []GPUProfile{
 }
 
 func ProfilesHandler(w http.ResponseWriter, r *http.Request) {
+	profiles := make([]GPUProfile, len(BuiltinProfiles))
+	copy(profiles, BuiltinProfiles)
+
+	// Enrich with cluster truth: which profiles ship a MIG partition table
+	// on THIS cluster (the engine attaches it at load; table presence is
+	// the capability signal). Degraded to static capability when the k8s
+	// client is unavailable (dev mode).
+	if KubeClient != nil {
+		ids := make([]string, len(profiles))
+		for i, p := range profiles {
+			ids[i] = p.ID
+		}
+		capable := KubeClient.MigCapableProfiles(r.Context(), ids)
+		for i := range profiles {
+			if profiles[i].MIGSupport {
+				profiles[i].MIGCapable = capable[profiles[i].ID]
+			}
+		}
+	}
+
 	JsonResponse(w, map[string]any{
-		"profiles":    BuiltinProfiles,
+		"profiles":    profiles,
 		"migFamilies": MIGFamilies,
 	})
+}
+
+// MigProfilesHandler serves the partition table of one profile, read-only —
+// the capability surface a MIG-capable pool's boards can carve.
+func MigProfilesHandler(w http.ResponseWriter, r *http.Request) {
+	if KubeClient == nil {
+		HttpError(w, http.StatusServiceUnavailable, "k8s client not available")
+		return
+	}
+	profileID := r.URL.Query().Get("id")
+	if profileID == "" {
+		HttpError(w, http.StatusBadRequest, "id query parameter is required")
+		return
+	}
+	rows, err := KubeClient.MigProfileTable(r.Context(), profileID)
+	if err != nil {
+		HttpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	JsonResponse(w, map[string]any{"profile": profileID, "profiles": rows})
 }

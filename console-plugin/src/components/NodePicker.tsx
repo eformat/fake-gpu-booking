@@ -9,11 +9,19 @@ import { NodeStatus } from '../utils/constants';
 
 interface Props {
   nodes: NodeStatus[];
+  /** the draft pool being deployed */
+  poolName: string;
   selectedNodes: string[];
   onChange: (nodes: string[]) => void;
 }
 
-const NodePicker: React.FC<Props> = ({ nodes, selectedNodes, onChange }) => {
+/**
+ * Node assignment for the pool being deployed (Phase C): checked nodes
+ * join the pool; unchecked nodes are dropped from it. Nodes serving a
+ * DIFFERENT pool are disabled — manage that pool instead (one pool per
+ * node, and a deploy never touches other pools' nodes).
+ */
+const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange }) => {
   const toggle = (name: string) => {
     if (selectedNodes.includes(name)) {
       onChange(selectedNodes.filter((n) => n !== name));
@@ -24,43 +32,53 @@ const NodePicker: React.FC<Props> = ({ nodes, selectedNodes, onChange }) => {
 
   return (
     <Card>
-      <CardTitle>GPU Target Nodes</CardTitle>
+      <CardTitle>Pool Nodes</CardTitle>
       <CardBody>
-        <p style={{ marginBottom: '0.5rem' }}>Select which worker nodes should receive simulated GPU resources.</p>
-        <DataList aria-label="GPU target node selection" isCompact>
-          {nodes.map((node) => (
-            <DataListItem key={node.name} id={`node-${node.name}`}>
-              <DataListItemRow>
-                <DataListCheck
-                  id={`node-check-${node.name}`}
-                  aria-labelledby={`node-label-${node.name}`}
-                  isChecked={selectedNodes.includes(node.name)}
-                  onChange={(_event, _checked) => toggle(node.name)}
-                />
-                <DataListItemCells
-                  dataListCells={[
-                    <DataListCell key="name" id={`node-label-${node.name}`}>
-                      <strong>{node.name}</strong>
-                    </DataListCell>,
-                    <DataListCell key="ready">
-                      {node.ready ? (
-                        <Label color="green" icon={<CheckCircleIcon />} isCompact>Ready</Label>
-                      ) : (
-                        <Label color="red" icon={<ExclamationCircleIcon />} isCompact>Not Ready</Label>
-                      )}
-                    </DataListCell>,
-                    <DataListCell key="gpu">
-                      {node.gpuPool ? (
-                        <Label color="blue" isCompact>GPU: {node.gpuPool}</Label>
-                      ) : (
-                        <Label color="grey" isCompact>No GPU</Label>
-                      )}
-                    </DataListCell>,
-                  ]}
-                />
-              </DataListItemRow>
-            </DataListItem>
-          ))}
+        <p style={{ marginBottom: '0.5rem' }}>
+          Checked nodes join pool <strong>{poolName}</strong>; unchecked nodes are dropped from it.
+          Nodes serving other pools are managed by those pools&apos; deploys.
+        </p>
+        <DataList aria-label="Pool node assignment" isCompact>
+          {nodes.map((node) => {
+            const inOtherPool = Boolean(node.gpuPool) && node.gpuPool !== poolName;
+            const inThisPool = node.gpuPool === poolName;
+            return (
+              <DataListItem key={node.name} id={`node-${node.name}`}>
+                <DataListItemRow>
+                  <DataListCheck
+                    id={`node-check-${node.name}`}
+                    aria-labelledby={`node-label-${node.name}`}
+                    isChecked={selectedNodes.includes(node.name) || (inThisPool && !selectedNodes.includes(node.name))}
+                    isDisabled={inOtherPool}
+                    onChange={(_event, _checked) => toggle(node.name)}
+                  />
+                  <DataListItemCells
+                    dataListCells={[
+                      <DataListCell key="name" id={`node-label-${node.name}`}>
+                        <strong>{node.name}</strong>
+                      </DataListCell>,
+                      <DataListCell key="ready" width={2}>
+                        {node.ready ? (
+                          <Label color="green" icon={<CheckCircleIcon />} isCompact>Ready</Label>
+                        ) : (
+                          <Label color="red" icon={<ExclamationCircleIcon />} isCompact>Not Ready</Label>
+                        )}
+                      </DataListCell>,
+                      <DataListCell key="gpu" width={5}>
+                        {node.gpuPool ? (
+                          <Label color="blue" isCompact>
+                            {inOtherPool ? `serves ${node.gpuPool} (other pool)` : `serves ${node.gpuPool}`}
+                          </Label>
+                        ) : (
+                          <Label color="grey" isCompact>no pool</Label>
+                        )}
+                      </DataListCell>,
+                    ]}
+                  />
+                </DataListItemRow>
+              </DataListItem>
+            );
+          })}
         </DataList>
       </CardBody>
     </Card>

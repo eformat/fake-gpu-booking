@@ -43,6 +43,7 @@ func main() {
 
 	apiRouter.HandleFunc("/auth/me", api.MeHandler).Methods("GET")
 	apiRouter.HandleFunc("/profiles", api.ProfilesHandler).Methods("GET")
+	apiRouter.HandleFunc("/mig-profiles", api.MigProfilesHandler).Methods("GET")
 	apiRouter.HandleFunc("/config", api.ConfigHandler).Methods("GET")
 	apiRouter.HandleFunc("/status", api.StatusHandler).Methods("GET")
 	apiRouter.HandleFunc("/deploy", api.DeployHandler).Methods("POST")

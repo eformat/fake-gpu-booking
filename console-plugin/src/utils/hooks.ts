@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { GPUProfile, MIGFamily, DeployRequest, ClusterStatus } from './constants';
-import { getProfiles, getCurrentConfig, getStatus } from './api';
+import { GPUProfile, MIGFamily, DeployRequest, ClusterStatus, MigProfileInfo } from './constants';
+import { getProfiles, getCurrentConfig, getStatus, getMigProfiles } from './api';
 
 export function useProfiles() {
   const [profiles, setProfiles] = React.useState<GPUProfile[]>([]);
@@ -36,6 +36,22 @@ export function useCurrentConfig() {
   }, [fetchConfig]);
 
   return { config, loading, fetchConfig };
+}
+
+export function useMigProfiles(profileId: string | null) {
+  const [profiles, setProfiles] = React.useState<MigProfileInfo[]>([]);
+
+  React.useEffect(() => {
+    if (!profileId) {
+      setProfiles([]);
+      return;
+    }
+    getMigProfiles(profileId)
+      .then((data) => setProfiles(data.profiles || []))
+      .catch(() => setProfiles([]));
+  }, [profileId]);
+
+  return profiles;
 }
 
 export function useClusterStatus() {

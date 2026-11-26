@@ -1,4 +1,4 @@
-import { GPUProfile, MIGFamily, DeployRequest, DeployResult, ClusterStatus } from './constants';
+import { GPUProfile, MIGFamily, DeployRequest, DeployResult, ClusterStatus, MigProfileInfo } from './constants';
 
 const PLUGIN_NAME = 'gpu-config-plugin';
 const PROXY_BASE = `/api/proxy/plugin/${PLUGIN_NAME}/backend/api`;
@@ -52,4 +52,8 @@ export function deployProfile(req: DeployRequest): Promise<DeployResult> {
     method: 'POST',
     body: JSON.stringify(req),
   });
+}
+
+export function getMigProfiles(profileId: string): Promise<{ profile: string; profiles: MigProfileInfo[] }> {
+  return request(`/mig-profiles?id=${encodeURIComponent(profileId)}`);
 }

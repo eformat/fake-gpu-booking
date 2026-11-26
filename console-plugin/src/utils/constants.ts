@@ -14,6 +14,8 @@ export interface GPUProfile {
   migSupport: boolean;
   migFamily: string;
   migSlices: MIGSlice[] | null;
+  /** cluster truth: a MIG partition table (mig-profiles-<id> CM) exists */
+  migCapable?: boolean;
 }
 
 export interface MIGFamily {
@@ -23,13 +25,37 @@ export interface MIGFamily {
 }
 
 export interface DeployRequest {
+  version?: number;
+  // v2 multi-pool (DRA world)
+  pools?: PoolSpec[];
+  deletePools?: string[];
+  // legacy single-pool (device-plugin world, other environments)
+  profile?: string;
+  gpuProduct?: string;
+  gpuCount?: number;
+  gpuMemory?: number;
+  migStrategy?: string;
+  migSlices?: MIGSlice[];
+  targetNodes?: string[];
+}
+
+export type PoolBackend = 'mock' | 'fake';
+
+export interface PoolSpec {
+  name: string;
+  backend: PoolBackend;
   profile: string;
-  gpuProduct: string;
-  gpuCount: number;
-  gpuMemory: number;
-  migStrategy: string;
-  migSlices: MIGSlice[];
-  targetNodes: string[];
+  migEnabled: boolean;
+  migDeviceDisabled?: number[];
+  nodes: string[];
+  unassign?: string[];
+}
+
+export interface MigProfileInfo {
+  name: string;
+  memoryMB: number;
+  instances: number;
+  slices: number;
 }
 
 export interface StepResult {
@@ -55,8 +81,34 @@ export interface WorkloadStatus {
   desired: number;
 }
 
+export interface DRAStatus {
+  enabled: boolean;
+  error?: string;
+  slices?: DRASliceStatus[];
+  deviceClasses?: string[];
+  claimsPending: number;
+  claimsAllocated: number;
+}
+
+export interface DRASliceStatus {
+  pool: string;
+  node: string;
+  driver: string;
+  devices: number;
+}
+
+export interface LivePool {
+  name: string;
+  backend: string;
+  profile: string;
+  migEnabled: boolean;
+  managed: boolean;
+}
+
 export interface ClusterStatus {
   nodes: NodeStatus[];
   deployments: WorkloadStatus[];
   daemonSets: WorkloadStatus[];
+  dra?: DRAStatus;
+  pools?: LivePool[];
 }

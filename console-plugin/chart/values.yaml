@@ -2,7 +2,9 @@ replicaCount: 1
 
 image:
   repository: quay.io/eformat/gpu-config-plugin
-  tag: latest
+  # :rhoai-36-dra isolates this workstream from :latest consumers;
+  # the GitOps values digest-pin the release.
+  tag: rhoai-36-dra
   pullPolicy: Always
 
 plugin:

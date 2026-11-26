@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,13 +43,20 @@ func NewClient(namespace, bookingNS string) (*Client, error) {
 }
 
 type DeployRequest struct {
-	Profile     string     `json:"profile"`
-	GPUProduct  string     `json:"gpuProduct"`
-	GPUCount    int        `json:"gpuCount"`
-	GPUMemory   int        `json:"gpuMemory"`
-	MIGStrategy string     `json:"migStrategy"`
-	MIGSlices   []MIGSlice `json:"migSlices"`
-	TargetNodes []string   `json:"targetNodes,omitempty"`
+	Version int        `json:"version,omitempty"` // 2 = multi-pool DRA flow; 0/1 = legacy single pool
+	Profile string     `json:"profile,omitempty"` // legacy single-pool
+	GPUProduct string  `json:"gpuProduct,omitempty"` // legacy
+	GPUCount    int      `json:"gpuCount,omitempty"` // legacy
+	GPUMemory   int      `json:"gpuMemory,omitempty"` // legacy
+	MIGStrategy string   `json:"migStrategy,omitempty"` // legacy
+	MIGSlices   []MIGSlice `json:"migSlices,omitempty"` // legacy
+	TargetNodes []string `json:"targetNodes,omitempty"` // legacy
+	// Pools is the v2 multi-pool request (DRA world): each pool declares its
+	// backend, profile, MIG capability, and node assignment.
+	Pools []PoolSpec `json:"pools,omitempty"`
+	// DeletePools removes plugin-managed pools by name (explicit deletion —
+	// omitting a managed pool from Pools never deletes it).
+	DeletePools []string `json:"deletePools,omitempty"`
 }
 
 type MIGSlice struct {
@@ -86,6 +94,14 @@ func (c *Client) GetCurrentConfig(ctx context.Context) (*DeployRequest, error) {
 }
 
 func (c *Client) Deploy(ctx context.Context, req *DeployRequest) *DeployResult {
+	// v2 multi-pool requests take the DRA-aware flow (merge topology, no
+	// Kueue provisioning — GitOps + the booking app own those objects).
+	// Legacy single-pool requests keep the original flow verbatim so other
+	// environments (device-plugin world) behave unchanged.
+	if req.Version >= 2 {
+		return c.deployV2(ctx, req)
+	}
+
 	result := &DeployResult{}
 
 	result.Steps = append(result.Steps, c.persistSelection(ctx, req))
@@ -377,6 +393,10 @@ type ClusterStatus struct {
 	Nodes       []NodeStatus `json:"nodes"`
 	Deployments []WorkloadStatus `json:"deployments"`
 	DaemonSets  []WorkloadStatus `json:"daemonSets"`
+	// DRA is the read-only DRA health view (nil-Error field on non-DRA clusters).
+	DRA *DRAStatus `json:"dra,omitempty"`
+	// Pools is the live topology inventory.
+	Pools []LivePool `json:"pools,omitempty"`
 }
 
 type NodeStatus struct {
@@ -390,6 +410,63 @@ type WorkloadStatus struct {
 	Name     string `json:"name"`
 	Ready    int32  `json:"ready"`
 	Desired  int32  `json:"desired"`
+}
+
+// LivePool is one node pool as it exists in the live topology document —
+// the UI's pool inventory (drafts deploy on top of this; managed pools are
+// editable/removable, unmanaged ones are display-only).
+type LivePool struct {
+	Name       string `json:"name"`
+	Backend    string `json:"backend"`
+	Profile    string `json:"profile"`
+	MigEnabled bool   `json:"migEnabled"`
+	Managed    bool   `json:"managed"`
+}
+
+// GetTopologyPools reads the live topology ConfigMap and returns its pools.
+func (c *Client) GetTopologyPools(ctx context.Context) []LivePool {
+	cm, err := c.clientset.CoreV1().ConfigMaps(c.namespace).Get(ctx, TopologyCMName, metav1.GetOptions{})
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		NodePools map[string]struct {
+			Gpu struct {
+				Backend   string `yaml:"backend"`
+				Profile   string `yaml:"profile"`
+				Overrides struct {
+					DeviceDefaults struct {
+						Mig struct {
+							ModeCurrent string `yaml:"mode_current"`
+						} `yaml:"mig"`
+					} `yaml:"device_defaults"`
+				} `yaml:"overrides"`
+			} `yaml:"gpu"`
+			ManagedBy string `yaml:"managedBy"`
+		} `yaml:"nodePools"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data[TopologyCMKey]), &doc); err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(doc.NodePools))
+	for name := range doc.NodePools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	pools := make([]LivePool, 0, len(names))
+	for _, name := range names {
+		p := doc.NodePools[name]
+		pools = append(pools, LivePool{
+			Name:       name,
+			Backend:    p.Gpu.Backend,
+			Profile:    p.Gpu.Profile,
+			MigEnabled: p.Gpu.Overrides.DeviceDefaults.Mig.ModeCurrent == "enabled",
+			Managed:    p.ManagedBy == poolManagerValue,
+		})
+	}
+	return pools
 }
 
 func (c *Client) GetStatus(ctx context.Context) (*ClusterStatus, error) {
@@ -438,6 +515,9 @@ func (c *Client) GetStatus(ctx context.Context) (*ClusterStatus, error) {
 			})
 		}
 	}
+
+	status.DRA = c.GetDRAStatus(ctx)
+	status.Pools = c.GetTopologyPools(ctx)
 
 	return status, nil
 }

@@ -6,13 +6,17 @@ import {
   Tabs, Tab, TabTitleText,
   Gallery,
   Toolbar, ToolbarContent, ToolbarItem,
+  FormGroup, TextInput, FormSelect, FormSelectOption,
+  Card, CardTitle, CardBody,
+  Alert,
 } from '@patternfly/react-core';
-import { SyncIcon } from '@patternfly/react-icons';
+import { SyncIcon, TrashIcon } from '@patternfly/react-icons';
 import { useAuth } from '../utils/AuthContext';
 import { useProfiles, useCurrentConfig, useClusterStatus } from '../utils/hooks';
-import { DeployRequest, MIGSlice } from '../utils/constants';
+import { DeployRequest, PoolBackend, MIGSlice } from '../utils/constants';
 import ProfileCard from './ProfileCard';
 import MigConfigPanel from './MigConfigPanel';
+import MigSlicePanel from './MigSlicePanel';
 import CustomProfileForm, { CustomConfig } from './CustomProfileForm';
 import NodePicker from './NodePicker';
 import StatusPanel from './StatusPanel';
@@ -31,14 +35,26 @@ const GpuConfigPage: React.FC = () => {
   const [customConfig, setCustomConfig] = React.useState<CustomConfig>({
     gpuProduct: '', gpuCount: 8, gpuMemory: 49152, migEnabled: false,
   });
+
+  // v2 pool draft (builtin profiles → DRA-aware multi-pool flow)
+  const [poolName, setPoolName] = React.useState('');
+  const [backend, setBackend] = React.useState<PoolBackend>('mock');
+  const [migEnabled, setMigEnabled] = React.useState(false);
+  const [migDeviceDisabled, setMigDeviceDisabled] = React.useState<number[]>([]);
   const [selectedNodes, setSelectedNodes] = React.useState<string[]>([]);
+
+  // explicit removal of a live plugin-managed pool
+  const [removePool, setRemovePool] = React.useState<string | null>(null);
+
   const [deployRequest, setDeployRequest] = React.useState<DeployRequest | null>(null);
   const [modalOpen, setModalOpen] = React.useState(false);
 
   const selectedProfile = profiles.find((p) => p.id === selectedProfileId) || null;
-  const selectedMigFamily = selectedProfile?.migFamily
-    ? migFamilies.find((f) => f.id === selectedProfile.migFamily) || null
-    : null;
+
+  // cluster truth: which profiles ship a MIG partition table here
+  const migCapable = selectedProfile ? selectedProfile.migCapable !== false && selectedProfile.migSupport : false;
+
+  const livePools = status?.pools || [];
 
   const customMigFamily = React.useMemo(() => {
     const product = customConfig.gpuProduct.toUpperCase();
@@ -59,14 +75,23 @@ const GpuConfigPage: React.FC = () => {
     }
   }, [customMigAvailable]);
 
+  // Selecting a profile seeds the pool draft; existing pools with the same
+  // name get edited (their live capability + nodes prefill the draft).
   React.useEffect(() => {
-    if (status?.nodes && selectedNodes.length === 0) {
-      const gpuNodes = status.nodes.filter((n) => n.gpuPool).map((n) => n.name);
-      if (gpuNodes.length > 0) {
-        setSelectedNodes(gpuNodes);
-      }
+    if (!selectedProfileId) return;
+    setPoolName((prev) => (prev && prev !== selectedProfileId ? prev : selectedProfileId));
+    const live = livePools.find((p) => p.profile === selectedProfileId);
+    if (live) {
+      setPoolName(live.name);
+      setBackend((live.backend as PoolBackend) || 'mock');
+      setMigEnabled(live.migEnabled);
+      setMigDeviceDisabled([]);
+    } else {
+      setMigEnabled(false);
+      setMigDeviceDisabled([]);
     }
-  }, [status]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProfileId]);
 
   React.useEffect(() => {
     if (selectedProfile?.migSlices) {
@@ -77,32 +102,41 @@ const GpuConfigPage: React.FC = () => {
   }, [selectedProfileId]);
 
   React.useEffect(() => {
-    if (activeTab === 'custom' && customConfig.migEnabled && customMigFamily) {
-      const matchingProfile = profiles.find((p) => p.migFamily === customMigFamily.id && p.migSlices && p.migSlices.length > 0);
-      if (matchingProfile?.migSlices) {
-        setMigSlices([...matchingProfile.migSlices]);
-      } else {
-        setMigSlices(customMigFamily.slices.map((s) => ({ name: `nvidia.com/mig-${s}`, count: 8 })));
+    if (status?.nodes && selectedNodes.length === 0) {
+      const inScope = status.nodes.filter((n) => n.gpuPool === poolName).map((n) => n.name);
+      if (inScope.length > 0) {
+        setSelectedNodes(inScope);
       }
-    } else if (activeTab === 'custom' && !customConfig.migEnabled) {
-      setMigSlices([]);
     }
-  }, [customConfig.migEnabled, customMigFamily, activeTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, poolName]);
+
+  const buildV2Request = (): DeployRequest => {
+    const assigned = selectedNodes;
+    const liveInPool = (status?.nodes || []).filter((n) => n.gpuPool === poolName).map((n) => n.name);
+    const unassign = liveInPool.filter((n) => !assigned.includes(n));
+    const pools = [{
+      name: poolName,
+      backend,
+      profile: selectedProfile!.id,
+      migEnabled,
+      migDeviceDisabled: migDeviceDisabled.length > 0 ? migDeviceDisabled : undefined,
+      nodes: assigned,
+      unassign: unassign.length > 0 ? unassign : undefined,
+    }];
+    const req: DeployRequest = { version: 2, pools };
+    if (removePool) {
+      req.deletePools = [removePool];
+    }
+    return req;
+  };
 
   const handleDeploy = () => {
-    let req: DeployRequest;
     if (activeTab === 'builtin' && selectedProfile) {
-      req = {
-        profile: selectedProfile.id,
-        gpuProduct: selectedProfile.product,
-        gpuCount: selectedProfile.gpuCount,
-        gpuMemory: selectedProfile.gpuMemoryMB,
-        migStrategy: selectedProfile.migSupport ? 'mixed' : 'none',
-        migSlices: migSlices.filter((s) => s.count > 0),
-        targetNodes: selectedNodes,
-      };
+      setDeployRequest(buildV2Request());
     } else {
-      req = {
+      // Custom products run the legacy single-pool (device-plugin) flow.
+      setDeployRequest({
         profile: 'custom',
         gpuProduct: customConfig.gpuProduct,
         gpuCount: customConfig.gpuCount,
@@ -110,10 +144,21 @@ const GpuConfigPage: React.FC = () => {
         migStrategy: customConfig.migEnabled ? 'mixed' : 'none',
         migSlices: customConfig.migEnabled ? migSlices.filter((s) => s.count > 0) : [],
         targetNodes: selectedNodes,
-      };
+      });
     }
-    setDeployRequest(req);
     setModalOpen(true);
+  };
+
+  const handleRemovePool = (name: string) => {
+    setRemovePool(name);
+    setDeployRequest({ version: 2, pools: [], deletePools: [name] });
+    setModalOpen(true);
+  };
+
+  const handleModalComplete = () => {
+    setRemovePool(null);
+    fetchConfig();
+    fetchStatus();
   };
 
   const handleRefresh = () => {
@@ -121,9 +166,9 @@ const GpuConfigPage: React.FC = () => {
     fetchStatus();
   };
 
-  const canDeploy = isAdmin && selectedNodes.length > 0 && (
-    (activeTab === 'builtin' && selectedProfileId) ||
-    (activeTab === 'custom' && customConfig.gpuProduct)
+  const canDeploy = isAdmin && (
+    (activeTab === 'builtin' && selectedProfileId && poolName) ||
+    (activeTab === 'custom' && customConfig.gpuProduct && selectedNodes.length > 0)
   );
 
   return (
@@ -160,7 +205,7 @@ const GpuConfigPage: React.FC = () => {
                   <ProfileCard
                     key={p.id}
                     profile={p}
-                    isActive={currentConfig?.profile === p.id}
+                    isActive={livePools.some((pool) => pool.profile === p.id) || currentConfig?.profile === p.id}
                     isSelected={selectedProfileId === p.id}
                     isAdmin={isAdmin}
                     onSelect={() => setSelectedProfileId(p.id)}
@@ -170,25 +215,70 @@ const GpuConfigPage: React.FC = () => {
             </Tab>
             <Tab eventKey="custom" title={<TabTitleText>Custom</TabTitleText>}>
               <div style={{ marginTop: '1rem', maxWidth: '600px' }}>
+                <Alert variant="info" isInline title="Custom products use the legacy device-plugin (single-pool) deploy path." style={{ marginBottom: '1rem' }} />
                 <CustomProfileForm config={customConfig} migAvailable={customMigAvailable} onChange={setCustomConfig} />
               </div>
             </Tab>
           </Tabs>
         </PageSection>
 
-        {activeTab === 'builtin' && selectedProfile?.migSupport && (
+        {activeTab === 'builtin' && selectedProfile && (
+          <PageSection>
+            <Card>
+              <CardTitle>Pool: {poolName || '(name it)'}</CardTitle>
+              <CardBody>
+                <div style={{ display: 'flex', gap: '1rem', maxWidth: '600px' }}>
+                  <FormGroup label="Pool name" fieldId="pool-name" isRequired>
+                    <TextInput
+                      id="pool-name"
+                      value={poolName}
+                      onChange={(_e, v) => setPoolName(v)}
+                      placeholder="e.g. dra-share"
+                      isRequired
+                    />
+                  </FormGroup>
+                  <FormGroup label="Backend" fieldId="pool-backend">
+                    <FormSelect
+                      id="pool-backend"
+                      value={backend}
+                      onChange={(_e, v) => setBackend(v as PoolBackend)}
+                    >
+                      <FormSelectOption value="mock" label="Mock (DRA driver)" />
+                      <FormSelectOption value="fake" label="Fake (device-plugin)" />
+                    </FormSelect>
+                  </FormGroup>
+                </div>
+                {!migCapable && (
+                  <Alert
+                    variant="info"
+                    isInline
+                    title="This profile has no MIG partition table on this cluster — boards serve whole-GPU claims only."
+                    style={{ marginTop: '1rem' }}
+                  />
+                )}
+              </CardBody>
+            </Card>
+          </PageSection>
+        )}
+
+        {activeTab === 'builtin' && selectedProfile && migCapable && (
           <PageSection>
             <MigConfigPanel
-              migFamily={selectedMigFamily}
-              slices={migSlices}
-              onChange={setMigSlices}
+              profileId={selectedProfile.id}
+              boardCount={selectedProfile.gpuCount}
+              migEnabled={migEnabled}
+              migDeviceDisabled={migDeviceDisabled}
+              onChange={(enabled, disabled) => {
+                setMigEnabled(enabled);
+                setMigDeviceDisabled(disabled);
+              }}
             />
           </PageSection>
         )}
 
-        {activeTab === 'custom' && customConfig.migEnabled && customMigFamily && (
+        {(activeTab === 'custom' && customConfig.migEnabled && customMigFamily) && (
           <PageSection>
-            <MigConfigPanel
+            <MigSlicePanel
               migFamily={customMigFamily}
               slices={migSlices}
               onChange={setMigSlices}
@@ -196,13 +286,54 @@ const GpuConfigPage: React.FC = () => {
           </PageSection>
         )}
 
-        {status?.nodes && (
+        {status?.nodes && activeTab === 'builtin' && selectedProfile && (
           <PageSection>
             <NodePicker
               nodes={status.nodes}
+              poolName={poolName || selectedProfile.id}
               selectedNodes={selectedNodes}
               onChange={setSelectedNodes}
             />
+          </PageSection>
+        )}
+
+        {status?.nodes && activeTab === 'custom' && (
+          <PageSection>
+            <NodePicker
+              nodes={status.nodes}
+              poolName="default"
+              selectedNodes={selectedNodes}
+              onChange={setSelectedNodes}
+            />
+          </PageSection>
+        )}
+
+        {livePools.length > 0 && (
+          <PageSection>
+            <Card>
+              <CardTitle>Deployed Node Pools</CardTitle>
+              <CardBody>
+                {livePools.map((pool) => (
+                  <div key={pool.name} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
+                    <strong style={{ minWidth: '8rem' }}>{pool.name}</strong>
+                    <span>{pool.backend}</span>
+                    <span>· {pool.profile || 'flat'}</span>
+                    <span>{pool.migEnabled ? '· MIG capable' : '· MIG off'}</span>
+                    {!pool.managed && <em style={{ color: 'var(--pf-v6-global--Color--200)' }}>(chart-managed)</em>}
+                    {pool.managed && isAdmin && (
+                      <Button
+                        variant="link"
+                        isDanger
+                        icon={<TrashIcon />}
+                        onClick={() => handleRemovePool(pool.name)}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </CardBody>
+            </Card>
           </PageSection>
         )}
 
@@ -212,11 +343,11 @@ const GpuConfigPage: React.FC = () => {
       <DeployModal
         isOpen={modalOpen}
         request={deployRequest}
-        onClose={() => setModalOpen(false)}
-        onComplete={() => {
-          fetchConfig();
-          fetchStatus();
+        onClose={() => {
+          setModalOpen(false);
+          setRemovePool(null);
         }}
+        onComplete={handleModalComplete}
       />
     </>
   );
