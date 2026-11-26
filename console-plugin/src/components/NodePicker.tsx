@@ -50,7 +50,7 @@ const NodePicker: React.FC<Props> = ({ nodes, poolName, selectedNodes, onChange 
                   <DataListCheck
                     id={`node-check-${node.name}`}
                     aria-labelledby={`node-label-${node.name}`}
-                    isChecked={selectedNodes.includes(node.name) || (inThisPool && !selectedNodes.includes(node.name))}
+                    isChecked={selectedNodes.includes(node.name)}
                     onChange={(_event, _checked) => toggle(node.name)}
                   />
                   <DataListItemCells

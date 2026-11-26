@@ -211,7 +211,16 @@ const GpuConfigPage: React.FC = () => {
                   <ProfileCard
                     key={p.id}
                     profile={p}
-                    isActive={livePools.some((pool) => pool.profile === p.id) || currentConfig?.profile === p.id}
+                    isActive={
+                      // Active = a pool of this profile is SERVING NODES (the
+                      // live truth) — not merely present in the topology
+                      // (empty husks from retired pools would otherwise show
+                      // as Active). Legacy fallback for non-pool environments.
+                      livePools.some(
+                        (pool) => pool.profile === p.id &&
+                          (status?.nodes || []).some((n) => n.gpuPool === pool.name)
+                      ) || (livePools.length === 0 && currentConfig?.profile === p.id)
+                    }
                     isSelected={selectedProfileId === p.id}
                     isAdmin={isAdmin}
                     onSelect={() => setSelectedProfileId(p.id)}
