@@ -368,7 +368,13 @@ func (c *Client) restartWorkloads(ctx context.Context) StepResult {
 	restartAnnotation := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"%s"}}}}}`, time.Now().Format(time.RFC3339))
 
 	deployments := []string{"status-updater", "topology-server"}
-	daemonsets := []string{"device-plugin", "nvidia-dcgm-exporter"}
+	daemonsets := []string{"device-plugin", "nvidia-dcgm-exporter",
+		// DRA world: the driver's kubelet-plugin enumerates the mock surface
+		// and publishes ResourceSlices — after a pool profile change it keeps
+		// serving the STALE enumeration until rolled (live finding 2026-11-26:
+		// the h200 swap left every slice publishing H100 until this DS was
+		// restarted by hand). NotFound-tolerated on non-DRA environments.
+		"dra-driver-nvidia-gpu-kubelet-plugin"}
 
 	var errors []string
 	for _, name := range deployments {
